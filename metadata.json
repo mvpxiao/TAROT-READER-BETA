@@ -1,0 +1,5 @@
+{
+  "name": "Mystic Tarot Reader",
+  "description": "A personalized tarot reading app using your name, date of birth, and photo.",
+  "requestFramePermissions": ["camera"]
+}
