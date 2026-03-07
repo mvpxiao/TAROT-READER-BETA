@@ -55,10 +55,12 @@ export default function App() {
   const [name, setName] = useState('');
   const [dob, setDob] = useState('');
   const [question, setQuestion] = useState('');
-  const [image, setImage] = useState<string | null>(null);
+  const [tarotImage, setTarotImage] = useState<string | null>(null);
+  const [tarotDescription, setTarotDescription] = useState('');
   const [reading, setReading] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [capturingType, setCapturingType] = useState<'tarot' | null>(null);
   
   // Astrology Data
   const [astrologyData, setAstrologyData] = useState<{zodiac: string, planet: string} | null>(null);
@@ -90,13 +92,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'reading' && !image && !reading) {
+    if (activeTab === 'reading' && !reading && capturingType) {
       startCamera();
     } else {
       stopCamera();
     }
     return () => stopCamera();
-  }, [activeTab, image, reading]);
+  }, [activeTab, reading, capturingType]);
 
   useEffect(() => {
     if (chatEndRef.current) {
@@ -140,37 +142,42 @@ export default function App() {
         ctx.drawImage(video, x, y, size, size, 0, 0, canvas.width, canvas.height);
         
         const dataUrl = canvas.toDataURL('image/jpeg');
-        setImage(dataUrl);
+        if (capturingType === 'tarot') {
+          setTarotImage(dataUrl);
+        }
+        setCapturingType(null);
         stopCamera();
       }
     }
   };
 
-  const retakeImage = (e: React.MouseEvent) => {
-    e.preventDefault();
-    setImage(null);
-    setReading(null);
-    setError(null);
-    setChatHistory([]);
-    setIsSaved(false);
-    setAstrologyData(null);
+  const retakeImage = (type: 'tarot') => {
+    setTarotImage(null);
+    setCapturingType(type);
   };
 
   const resetAll = () => {
     setName('');
     setDob('');
     setQuestion('');
-    setImage(null);
+    setTarotImage(null);
+    setTarotDescription('');
     setReading(null);
     setError(null);
     setChatHistory([]);
     setIsSaved(false);
     setAstrologyData(null);
+    setCapturingType(null);
   };
 
   const getReading = async () => {
-    if (!name || !dob || !image) {
-      setError("Please complete your name, date of birth, and photo.");
+    if (!name || !dob) {
+      setError("Please complete your name and date of birth.");
+      return;
+    }
+
+    if (!tarotImage && !tarotDescription.trim()) {
+      setError("Please provide a photo or description of your cards.");
       return;
     }
 
@@ -183,36 +190,41 @@ export default function App() {
       const planet = getRulingPlanet(zodiac);
       setAstrologyData({ zodiac, planet });
 
-      const base64Data = image.split(',')[1];
+      const tarotBase64 = tarotImage ? tarotImage.split(',')[1] : null;
 
       const prompt = `You are a mystical, wise, and intuitive Tarot reader.
 Your client's name is ${name} and their date of birth is ${dob}.
 Based on their date of birth, their zodiac sign is ${zodiac} ruled by the planet ${planet}.
-They have also provided a photo of themselves.
+${tarotDescription ? `The client has described their cards as: "${tarotDescription}"` : ''}
+${tarotImage ? `The client has also provided a photo of the cards they drew.` : 'The client has provided their cards for interpretation.'}
 ${question ? `The client has a specific question: "${question}"` : ''}
 
 Your tasks:
-1. Analyze the energy you sense from their photo (metaphorically).
-2. Explain how the position of the stars (zodiac ${zodiac} and planet ${planet}) influences their current energy and the interpretation of the cards to be drawn.
-3. Draw 3 virtual Tarot cards for them (Past, Present, Future).
-4. Provide a deep reading, "connecting the dots" between the photo's energy, their astrology, and the three Tarot cards. ${question ? 'Make sure to answer their specific question through the card interpretation.' : ''}
-5. Use poetic, mystical English, while still providing positive and empowering guidance.
+1. Explain how the position of the stars (zodiac ${zodiac} and planet ${planet}) influences their current energy and the interpretation of the cards.
+2. Interpret the specific cards provided in the description or photo.
+3. Provide a deep reading, "connecting the dots" between their astrology and the Tarot cards. ${question ? 'Make sure to answer their specific question through the card interpretation.' : ''}
+4. Use poetic, mystical English, while still providing positive and empowering guidance.
 
 Format your answer using neat Markdown.`;
+
+      const parts: any[] = [
+        { text: prompt }
+      ];
+
+      if (tarotBase64) {
+        parts.push({ inlineData: { mimeType: 'image/jpeg', data: tarotBase64 } });
+      }
 
       const response = await ai.models.generateContent({
         model: 'gemini-3-flash-preview',
         contents: {
-          parts: [
-            { inlineData: { mimeType: 'image/jpeg', data: base64Data } },
-            { text: prompt }
-          ]
+          parts: parts
         }
       });
 
       const resultText = response.text || "No message from the universe at this time.";
       setReading(resultText);
-      setChatHistory([{ role: 'model', text: "I have read your energy. Are there any cards or parts of the reading you would like to ask more about?" }]);
+      setChatHistory([{ role: 'model', text: "I have read your energy and cards. Are there any parts of the reading you would like to ask more about?" }]);
     } catch (err) {
       console.error("Error generating reading:", err);
       setError("An error occurred while reading your energy. Please try again.");
@@ -321,51 +333,68 @@ Provide further explanation, clarification, or additional guidance based on the 
           <>
             {!reading ? (
               <div className="flex-1 flex flex-col p-4 overflow-y-auto custom-scrollbar">
-                {/* Camera Section - Compact Circle */}
-                <div className="flex-none flex flex-col items-center justify-center mb-6 mt-2">
-                  <div className="relative w-32 h-32 rounded-full overflow-hidden bg-black/60 border-2 border-blue-500/30 shadow-[0_0_20px_rgba(59,130,246,0.15)]">
-                    {!image ? (
-                      <>
-                        <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
-                        <button onClick={captureImage} className="absolute inset-0 flex items-center justify-center bg-black/20 hover:bg-black/40 transition-colors">
-                          <Camera className="w-8 h-8 text-blue-200/80 drop-shadow-md" />
+                {/* Camera Section */}
+                <div className="flex-none flex justify-center mb-6 mt-2">
+                  {/* Tarot Photo */}
+                  <div className="flex flex-col items-center">
+                    <div className="relative w-32 h-32 rounded-xl overflow-hidden bg-black/60 border-2 border-indigo-500/30 shadow-[0_0_20px_rgba(99,102,241,0.15)]">
+                      {capturingType === 'tarot' ? (
+                        <>
+                          <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+                          <button onClick={captureImage} className="absolute inset-0 flex items-center justify-center bg-black/20 hover:bg-black/40 transition-colors">
+                            <Camera className="w-8 h-8 text-indigo-200/80 drop-shadow-md" />
+                          </button>
+                        </>
+                      ) : tarotImage ? (
+                        <>
+                          <img src={tarotImage} className="absolute inset-0 w-full h-full object-cover" />
+                          <button onClick={() => retakeImage('tarot')} className="absolute inset-0 flex items-center justify-center bg-black/40 hover:bg-black/60 transition-colors">
+                            <RefreshCw className="w-6 h-6 text-indigo-200/80" />
+                          </button>
+                        </>
+                      ) : (
+                        <button onClick={() => setCapturingType('tarot')} className="absolute inset-0 flex items-center justify-center bg-black/20 hover:bg-black/40 transition-colors">
+                          <Camera className="w-8 h-8 text-indigo-200/80" />
                         </button>
-                      </>
-                    ) : (
-                      <>
-                        <img src={image} className="absolute inset-0 w-full h-full object-cover" />
-                        <button onClick={retakeImage} className="absolute inset-0 flex items-center justify-center bg-black/40 hover:bg-black/60 transition-colors">
-                          <RefreshCw className="w-6 h-6 text-blue-200/80" />
-                        </button>
-                      </>
-                    )}
-                    <canvas ref={canvasRef} className="hidden" />
+                      )}
+                    </div>
+                    <p className="text-[10px] text-indigo-300/60 uppercase tracking-widest mt-3">Capture Your Cards</p>
                   </div>
-                  <p className="text-[10px] text-blue-300/60 uppercase tracking-widest mt-3">Your Aura</p>
                 </div>
 
                 {/* Form Section - Compact */}
-                <div className="flex-1 flex flex-col space-y-4 justify-center">
+                <div className="flex-1 flex flex-col space-y-3 justify-center">
                   <div className="flex space-x-3">
                     <div className="flex-1">
-                      <label className="block text-blue-200/80 text-[10px] uppercase tracking-widest mb-1.5">Name</label>
-                      <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-blue-50 focus:border-blue-500/50 outline-none transition-colors" placeholder="Your name" disabled={isLoading} />
+                      <label className="block text-blue-200/80 text-[10px] uppercase tracking-widest mb-1">Name</label>
+                      <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-blue-50 focus:border-blue-500/50 outline-none transition-colors" placeholder="Your name" disabled={isLoading} />
                     </div>
                     <div className="flex-1">
-                      <label className="block text-blue-200/80 text-[10px] uppercase tracking-widest mb-1.5">Birth Date</label>
-                      <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-blue-50 focus:border-blue-500/50 outline-none transition-colors [color-scheme:dark]" disabled={isLoading} />
+                      <label className="block text-blue-200/80 text-[10px] uppercase tracking-widest mb-1">Birth Date</label>
+                      <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-blue-50 focus:border-blue-500/50 outline-none transition-colors [color-scheme:dark]" disabled={isLoading} />
                     </div>
                   </div>
                   
                   <div>
-                    <label className="block text-blue-200/80 text-[10px] uppercase tracking-widest mb-1.5">Question (Optional)</label>
-                    <input type="text" value={question} onChange={(e) => setQuestion(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-blue-50 focus:border-blue-500/50 outline-none transition-colors italic" placeholder="What do you seek?" disabled={isLoading} />
+                    <label className="block text-blue-200/80 text-[10px] uppercase tracking-widest mb-1">Question (Optional)</label>
+                    <input type="text" value={question} onChange={(e) => setQuestion(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-blue-50 focus:border-blue-500/50 outline-none transition-colors italic" placeholder="What do you seek?" disabled={isLoading} />
+                  </div>
+
+                  <div>
+                    <label className="block text-indigo-200/80 text-[10px] uppercase tracking-widest mb-1">Describe Cards (If camera fails)</label>
+                    <textarea 
+                      value={tarotDescription} 
+                      onChange={(e) => setTarotDescription(e.target.value)} 
+                      className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-blue-50 focus:border-indigo-500/50 outline-none transition-colors h-16 resize-none" 
+                      placeholder="e.g. The Fool, Death, The Star" 
+                      disabled={isLoading} 
+                    />
                   </div>
                 </div>
 
                 {/* Button Fixed at bottom of this view */}
-                <div className="flex-none mt-6 pb-2">
-                  <button onClick={getReading} disabled={isLoading || !name || !dob || !image} className="w-full bg-gradient-to-r from-blue-700 to-indigo-900 text-blue-50 py-3.5 rounded-xl font-medium tracking-wider uppercase text-xs transition-all disabled:opacity-50 flex items-center justify-center shadow-[0_0_15px_rgba(59,130,246,0.3)]">
+                <div className="flex-none mt-4 pb-2">
+                  <button onClick={getReading} disabled={isLoading || !name || !dob || (!tarotImage && !tarotDescription.trim())} className="w-full bg-gradient-to-r from-blue-700 to-indigo-900 text-blue-50 py-3 rounded-xl font-medium tracking-wider uppercase text-xs transition-all disabled:opacity-50 flex items-center justify-center shadow-[0_0_15px_rgba(59,130,246,0.3)]">
                     {isLoading ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
                     {isLoading ? 'Reading Destiny...' : 'Unveil Destiny'}
                   </button>
